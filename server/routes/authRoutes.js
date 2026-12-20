@@ -1,5 +1,8 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const nodemailer = require('nodemailer');
+const dns = require('dns').promises;
 const User = require('../models/User');
 
 const router = express.Router();
@@ -7,6 +10,33 @@ const router = express.Router();
 const generateToken = (user) => {
   return jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, {
     expiresIn: '7d',
+  });
+};
+
+const hashOtp = (otp) => {
+  return crypto.createHash('sha256').update(String(otp)).digest('hex');
+};
+
+const isValidEmail = async (email) => {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email)) return false;
+
+  const domain = email.split('@')[1];
+  try {
+    const records = await dns.resolveMx(domain);
+    return Array.isArray(records) && records.length > 0;
+  } catch {
+    return false;
+  }
+};
+
+const createTransporter = () => {
+  return nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
   });
 };
 
@@ -29,6 +59,14 @@ router.post('/register', async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+
+    const emailLegit = await isValidEmail(normalizedEmail);
+    if (!emailLegit) {
+      return res.status(400).json({
+        message: 'Please enter a valid email address with a real domain',
+      });
+    }
+
     const userExists = await User.findOne({ email: normalizedEmail });
     if (userExists) {
       return res.status(400).json({ message: 'Email is already registered' });
@@ -76,6 +114,123 @@ router.post('/login', async (req, res) => {
     }
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+});
+
+// Step 1: Send 6-digit OTP to email
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (typeof email !== 'string' || !email.trim()) {
+      return res.status(400).json({ message: 'Email is required' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+
+    // Generic message so attackers can't check which emails exist
+    const genericResponse = {
+      message: 'If that email is registered, a 6-digit reset code has been sent.',
+    };
+
+    if (!user) {
+      return res.json(genericResponse);
+    }
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    user.resetOtpHash = hashOtp(otp);
+    user.resetOtpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    await user.save({ validateBeforeSave: false });
+
+    if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+      const transporter = createTransporter();
+      await transporter.sendMail({
+        from: `"StayEase" <${process.env.EMAIL_USER}>`,
+        to: user.email,
+        subject: 'StayEase Password Reset Code',
+        text: `Your password reset code is: ${otp}\n\nThis code expires in 10 minutes. If you didn't request this, you can ignore this email.`,
+      });
+    } else {
+      console.warn('EMAIL_USER / EMAIL_PASS not configured. OTP not emailed.');
+    }
+
+    res.json(genericResponse);
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to process password reset request.' });
+  }
+});
+
+// Step 2: Verify the 6-digit OTP
+router.post('/verify-otp', async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+    if (typeof email !== 'string' || typeof otp !== 'string' || !email.trim() || !otp.trim()) {
+      return res.status(400).json({ message: 'Email and code are required' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+resetOtpHash +resetOtpExpiry'
+    );
+
+    if (
+      !user ||
+      !user.resetOtpHash ||
+      !user.resetOtpExpiry ||
+      user.resetOtpExpiry < new Date() ||
+      user.resetOtpHash !== hashOtp(otp.trim())
+    ) {
+      return res.status(400).json({ message: 'Invalid or expired code' });
+    }
+
+    res.json({ message: 'Code verified' });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to verify code.' });
+  }
+});
+
+// Step 3: Reset password and clear OTP
+router.post('/reset-password', async (req, res) => {
+  try {
+    const { email, otp, newPassword } = req.body;
+    if (
+      typeof email !== 'string' ||
+      typeof otp !== 'string' ||
+      typeof newPassword !== 'string' ||
+      !email.trim() ||
+      !otp.trim() ||
+      !newPassword
+    ) {
+      return res.status(400).json({ message: 'All fields are required' });
+    }
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+password +resetOtpHash +resetOtpExpiry'
+    );
+
+    if (
+      !user ||
+      !user.resetOtpHash ||
+      !user.resetOtpExpiry ||
+      user.resetOtpExpiry < new Date() ||
+      user.resetOtpHash !== hashOtp(otp.trim())
+    ) {
+      return res.status(400).json({ message: 'Invalid or expired code' });
+    }
+
+    user.password = newPassword; // pre('save') hook hashes this automatically
+    user.resetOtpHash = undefined;
+    user.resetOtpExpiry = undefined;
+    await user.save();
+
+    res.json({ message: 'Password reset successful. You can now log in.' });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to reset password.' });
   }
 });
 

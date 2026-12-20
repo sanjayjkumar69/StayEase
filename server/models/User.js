@@ -29,6 +29,14 @@ const userSchema = new mongoose.Schema(
       },
       default: 'Tenant',
     },
+    resetOtpHash: {
+      type: String,
+      select: false,
+    },
+    resetOtpExpiry: {
+      type: Date,
+      select: false,
+    },
   },
   { timestamps: true }
 );
