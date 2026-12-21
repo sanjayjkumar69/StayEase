@@ -6,6 +6,7 @@ export default function Home() {
   const [properties, setProperties] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [slowLoad, setSlowLoad] = useState(false);
   const [error, setError] = useState('');
 
   const fetchProperties = async (query = '') => {
@@ -48,6 +49,17 @@ export default function Home() {
   useEffect(() => {
     fetchProperties();
   }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoad(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSlowLoad(true);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -101,9 +113,52 @@ export default function Home() {
       {error && <div className="alert alert-error">{error}</div>}
 
       {loading ? (
-        <p style={{ textAlign: 'center', color: 'var(--muted)' }}>
-          Loading apartments...
-        </p>
+        <>
+          {slowLoad && (
+            <div style={{ textAlign: 'center' }}>
+              <div className="wake-banner">
+                <span className="wake-dot" />
+                Waking up server, hang tight... this can take ~30–50s on the first visit.
+              </div>
+            </div>
+          )}
+          <div className="grid">
+            {[1, 2, 3].map((n) => (
+              <div
+                key={n}
+                className="card"
+                style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: '0.5rem',
+                  }}
+                >
+                  <div className="skeleton" style={{ height: '22px', width: '60%' }} />
+                  <div className="skeleton" style={{ height: '22px', width: '24%', borderRadius: '999px' }} />
+                </div>
+                <div className="skeleton" style={{ height: '14px', width: '40%' }} />
+                <div className="skeleton" style={{ height: '14px', width: '100%' }} />
+                <div className="skeleton" style={{ height: '14px', width: '85%' }} />
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    paddingTop: '0.75rem',
+                    borderTop: '1px solid var(--border)',
+                    marginTop: '0.5rem',
+                  }}
+                >
+                  <div className="skeleton" style={{ height: '22px', width: '32%' }} />
+                  <div className="skeleton" style={{ height: '34px', width: '100px', borderRadius: '6px' }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
       ) : properties.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: '2.5rem' }}>
           <p style={{ color: 'var(--muted)' }}>No apartments found.</p>
