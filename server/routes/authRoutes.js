@@ -1,7 +1,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
-const nodemailer = require('nodemailer');
+const { Resend } = require('resend');
 const dns = require('dns').promises;
 const User = require('../models/User');
 
@@ -30,15 +30,7 @@ const isValidEmail = async (email) => {
   }
 };
 
-const createTransporter = () => {
-  return nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-      user: process.env.EMAIL_USER,
-      pass: process.env.EMAIL_PASS,
-    },
-  });
-};
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 router.post('/register', async (req, res) => {
   try {
@@ -142,21 +134,24 @@ router.post('/forgot-password', async (req, res) => {
     user.resetOtpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
     await user.save({ validateBeforeSave: false });
 
-    if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
-      const transporter = createTransporter();
-      await transporter.sendMail({
-        from: `"StayEase" <${process.env.EMAIL_USER}>`,
+    if (process.env.RESEND_API_KEY) {
+      const { error } = await resend.emails.send({
+        from: 'StayEase <onboarding@resend.dev>',
         to: user.email,
         subject: 'StayEase Password Reset Code',
         text: `Your password reset code is: ${otp}\n\nThis code expires in 10 minutes. If you didn't request this, you can ignore this email.`,
       });
+      if (error) {
+        console.error('Resend error:', error);
+        return res.status(500).json({ message: 'Failed to send reset code.' });
+      }
     } else {
-      console.warn('EMAIL_USER / EMAIL_PASS not configured. OTP not emailed.');
+      console.warn('RESEND_API_KEY not configured. OTP not emailed.');
     }
 
     res.json(genericResponse);
   } catch (error) {
-    console.error('Forgot password error:', error)
+    console.error('Forgot password error:', error);
     res.status(500).json({ message: 'Failed to process password reset request.' });
   }
 });
