@@ -1,7 +1,6 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
-const { Resend } = require('resend');
 const dns = require('dns').promises;
 const User = require('../models/User');
 
@@ -18,7 +17,7 @@ const hashOtp = (otp) => {
 };
 
 const isValidEmail = async (email) => {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+\$/;
   if (!emailRegex.test(email)) return false;
 
   const domain = email.split('@')[1];
@@ -29,8 +28,6 @@ const isValidEmail = async (email) => {
     return false;
   }
 };
-
-const resend = new Resend(process.env.RESEND_API_KEY);
 
 router.post('/register', async (req, res) => {
   try {
@@ -134,19 +131,32 @@ router.post('/forgot-password', async (req, res) => {
     user.resetOtpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
     await user.save({ validateBeforeSave: false });
 
-    if (process.env.RESEND_API_KEY) {
-      const { error } = await resend.emails.send({
-        from: 'StayEase <onboarding@resend.dev>',
-        to: user.email,
-        subject: 'StayEase Password Reset Code',
-        text: `Your password reset code is: ${otp}\n\nThis code expires in 10 minutes. If you didn't request this, you can ignore this email.`,
+    if (process.env.BREVO_API_KEY) {
+      const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          'api-key': process.env.BREVO_API_KEY,
+        },
+        body: JSON.stringify({
+          sender: {
+            name: 'StayEase',
+            email: process.env.BREVO_SENDER_EMAIL || 'stayease.dev1@gmail.com',
+          },
+          to: [{ email: user.email }],
+          subject: 'StayEase Password Reset Code',
+          textContent: `Your password reset code is: ${otp}\n\nThis code expires in 10 minutes. If you didn't request this, you can ignore this email.`,
+        }),
       });
-      if (error) {
-        console.error('Resend error:', error);
+
+      if (!brevoRes.ok) {
+        const errData = await brevoRes.text();
+        console.error('Brevo error:', errData);
         return res.status(500).json({ message: 'Failed to send reset code.' });
       }
     } else {
-      console.warn('RESEND_API_KEY not configured. OTP not emailed.');
+      console.warn('BREVO_API_KEY not configured. OTP not emailed.');
     }
 
     res.json(genericResponse);
@@ -205,29 +215,4 @@ router.post('/reset-password', async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const user = await User.findOne({ email: normalizedEmail }).select(
-      '+password +resetOtpHash +resetOtpExpiry'
-    );
-
-    if (
-      !user ||
-      !user.resetOtpHash ||
-      !user.resetOtpExpiry ||
-      user.resetOtpExpiry < new Date() ||
-      user.resetOtpHash !== hashOtp(otp.trim())
-    ) {
-      return res.status(400).json({ message: 'Invalid or expired code' });
-    }
-
-    user.password = newPassword; // pre('save') hook hashes this automatically
-    user.resetOtpHash = undefined;
-    user.resetOtpExpiry = undefined;
-    await user.save();
-
-    res.json({ message: 'Password reset successful. You can now log in.' });
-  } catch (error) {
-    res.status(500).json({ message: 'Failed to reset password.' });
-  }
-});
-
-module.exports = router;
+    const user = await User.findOne({ email: normalizedEmail }).
