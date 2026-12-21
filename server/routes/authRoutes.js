@@ -156,6 +156,7 @@ router.post('/forgot-password', async (req, res) => {
 
     res.json(genericResponse);
   } catch (error) {
+    console.error('Forgot password error:', error)
     res.status(500).json({ message: 'Failed to process password reset request.' });
   }
 });
