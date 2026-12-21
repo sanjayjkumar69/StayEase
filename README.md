@@ -1,81 +1,67 @@
 # StayEase
 
-An apartment rental app I built with the MERN stack. Landlords post their flats and deal with incoming requests, tenants browse around and send requests to the ones they like.
+StayEase is an apartment rental app built with the MERN stack. Landlords can list their properties and manage incoming requests, while tenants can browse listings and send rental requests for places they like.
 
-I also wired in the Gemini API so a landlord can type a few keywords ("2bhk, near bus stand, furnished") and get a listing description instead of staring at an empty text box.
+It also includes AI-powered description generation—landlords can type in a few keywords (like `"2bhk, near bus stand, furnished"`) and get a ready-to-use listing description instead of writing one from scratch.
 
-## Built with
-- Frontend: React (Vite), React Router, Context API
-- Backend: Node, Express, MongoDB with Mongoose
-- Auth/security: JWT, bcrypt, Helmet, CORS, rate limiting, input sanitization
-- AI: Google Gemini (`@google/generative-ai`). If the API call fails, it falls back to a simple template so the form still works.
+## Live Demo
+- **Frontend:** [https://stay-ease-neon.vercel.app](https://stay-ease-neon.vercel.app)
+- **Backend API:** [https://stayease-api-iqg8.onrender.com](https://stayease-api-iqg8.onrender.com)
 
-## What you can do
-- Sign up and log in as either a tenant or a landlord (passwords are hashed, sessions use JWT)
-- Browse all listings without an account, and filter by location or price
-- As a landlord: add and edit your own properties, and see the requests that came in for them
-- As a tenant: send a rental request from the listing card or the detail page
-- Generate a listing description from keywords (landlords only)
+*Note: The backend is hosted on Render's free tier, so the first request after inactivity may take around 50 seconds to wake up.*
 
-Landlord pages are protected, so tenants can't get to them even if they type the URL.
+## Tech Stack
+- **Frontend:** React (Vite), React Router, Context API (Vercel)
+- **Backend:** Node.js, Express, MongoDB Atlas with Mongoose (Render)
+- **Auth & Security:** JWT, bcrypt, Helmet, CORS, rate limiting, and input sanitization
+- **AI:** AI description generation with a simple template fallback so the form keeps working even if the API call fails
 
-## Running it locally
+## Features
+- Sign up and log in as a tenant or a landlord (hashed passwords, JWT sessions)
+- Browse all listings publicly and filter by location or price
+- Landlords can add or edit their own properties and view incoming requests for them
+- Tenants can send rental requests from listing cards or detail pages
+- Generate listing descriptions from keywords (landlords only)
+- Protected routes so tenants cannot access landlord pages directly
 
-Clone the repo:
-```bash
-git clone https://github.com/sanjayjkumar69/StayEase.git
-cd StayEase 
-```
-Install dependencies for the backend and the frontend:
+## Running Locally
 
-```bash
-cd server
-npm install
+Clone the repo and install dependencies:
 
-cd ../client
-npm install
-```
-Create a .env file in the server/ folder with your MongoDB connection string, a JWT secret, and your Gemini API key:
+    git clone [https://github.com/sanjayjkumar69/StayEase.git](https://github.com/sanjayjkumar69/StayEase.git)
+    cd StayEase
+    cd server && npm install
+    cd ../client && npm install
 
-```env
-PORT=5000
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_jwt_secret
-GEMINI_API_KEY=your_gemini_api_key
-```
-Then start both:
+Create a `.env` file in `server/` with:
 
-```bash
-# in server/
-npm run dev
+    PORT=5000
+    MONGO_URI=your_mongodb_connection_string
+    JWT_SECRET=your_jwt_secret
+    GEMINI_API_KEY=your_api_key
+    CLIENT_URL=http://localhost:5173
 
-# in client/
-npm run dev
-```
-The frontend usually comes up on http://localhost:5173.
+Start both servers:
 
-## Notes
-You need your own Gemini API key. The free tier is enough for testing.
+    # in server/
+    npm run dev
 
-The fallback description templates are pretty basic—they're just there so nothing breaks if Gemini is down or you hit the limit.
+    # in client/
+    npm run dev
 
-## Part 3: AI Integration Notes
-### 1. Recommendation Engine Idea
-If I were to add property recommendations for tenants, I'd start with a simple hybrid approach:
+The frontend runs on `http://localhost:5173`. For production, set `VITE_API_URL` in the frontend environment to your deployed backend URL.
 
-- Log basic interactions like viewed listings, saved flats, past requests, and searched locations/budgets.
+## AI Notes
 
-- Match properties to a user's preferences using content-based filtering (comparing location, price range, and amenities with cosine similarity).
+### Recommendation Engine Idea
+To recommend properties to tenants, I'd start with a simple hybrid approach:
+- Track basic interactions like viewed listings, past requests, and searched locations or budgets.
+- Use content-based filtering (comparing location, price, and amenities) to match similar properties.
+- Add collaborative filtering later (or a lightweight TensorFlow.js model) to suggest listings liked by similar tenants.
+- For new users without history, fall back to popular or recently added listings in their chosen area and budget.
 
-- Add collaborative filtering over time (or a lightweight TensorFlow.js model) to suggest listings that similar tenants interacted with.
-
-- For new users with no history, just show popular or recently added properties in their searched area and budget.
-
-### 2. Conceptual Architecture
-- Keep AI calls behind the Express backend (/api/ai/...) so API keys stay in .env and never touch the client.
-
-- Add timeouts, loading states on the frontend, and caching (like Redis) for repeated prompts to handle API latency.
-
-- Rate-limit the AI endpoints and keep fallback responses so costs and failures stay under control.
-
-- For a real recommendation model, run training on a separate scheduled job/worker instead of blocking the Node.js server, and save the precomputed results in MongoDB or Redis for quick reads.
+### Conceptual Architecture
+- Route all AI requests through the Express backend (`/api/ai/...`) so API keys stay safely on the server.
+- Use timeouts, frontend loading states, and caching (like Redis) for repeated prompts to handle latency.
+- Rate-limit AI endpoints and keep fallback templates so costs and failures stay predictable.
+- Run recommendation model training in a separate scheduled job instead of blocking the main server, storing results in MongoDB or Redis for fast reads.
