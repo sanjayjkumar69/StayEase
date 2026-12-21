@@ -17,7 +17,7 @@ const hashOtp = (otp) => {
 };
 
 const isValidEmail = async (email) => {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+\$/;
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailRegex.test(email)) return false;
 
   const domain = email.split('@')[1];
@@ -215,4 +215,29 @@ router.post('/reset-password', async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const user = await User.findOne({ email: normalizedEmail }).
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+password +resetOtpHash +resetOtpExpiry'
+    );
+
+    if (
+      !user ||
+      !user.resetOtpHash ||
+      !user.resetOtpExpiry ||
+      user.resetOtpExpiry < new Date() ||
+      user.resetOtpHash !== hashOtp(otp.trim())
+    ) {
+      return res.status(400).json({ message: 'Invalid or expired code' });
+    }
+
+    user.password = newPassword; // pre('save') hook hashes this automatically
+    user.resetOtpHash = undefined;
+    user.resetOtpExpiry = undefined;
+    await user.save();
+
+    res.json({ message: 'Password reset successful. You can now log in.' });
+  } catch (error) {
+    res.status(500).json({ message: 'Failed to reset password.' });
+  }
+});
+
+module.exports = router;
